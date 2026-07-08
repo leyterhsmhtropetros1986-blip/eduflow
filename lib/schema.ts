@@ -131,6 +131,35 @@ export function sectionLabel(section: { name: string; subject?: string }): strin
   return `${section.subject} - ${section.name}`;
 }
 
+/** Migrate legacy preferredClasses (name-only) → preferredSections (name + subject) */
+export function migrateTeacherPreferredSections(
+  teacher: {
+    preferredSections?: Array<{ className: string; subject: string }>;
+    preferredClasses?: string[];
+  },
+  classes: Array<{ name: string; subject?: string }>
+): Array<{ className: string; subject: string }> {
+  if (teacher.preferredSections?.length) {
+    return teacher.preferredSections;
+  }
+
+  const legacy = teacher.preferredClasses || [];
+  const sections: Array<{ className: string; subject: string }> = [];
+
+  for (const className of legacy) {
+    const matches = classes.filter((c) => c.name === className);
+    if (!matches.length) {
+      sections.push({ className, subject: "" });
+      continue;
+    }
+    for (const c of matches) {
+      sections.push({ className, subject: c.subject || "" });
+    }
+  }
+
+  return sections;
+}
+
 // =====================================================
 // LOCALSTORAGE KEYS
 // =====================================================

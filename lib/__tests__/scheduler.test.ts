@@ -93,6 +93,23 @@ describe("sectionKey", () => {
   });
 });
 
+describe("migrateTeacherPreferredSections", () => {
+  it("migrates legacy preferredClasses to subject-specific sections", async () => {
+    const { migrateTeacherPreferredSections } = await import("../schema");
+    const result = migrateTeacherPreferredSections(
+      { preferredClasses: ["Α1"] },
+      [
+        { name: "Α1", subject: "Φυσική" },
+        { name: "Α1", subject: "Χημεία" },
+      ]
+    );
+    expect(result).toEqual([
+      { className: "Α1", subject: "Φυσική" },
+      { className: "Α1", subject: "Χημεία" },
+    ]);
+  });
+});
+
 describe("hasHardConstraintViolations", () => {
   const context = {
     students: [student1],

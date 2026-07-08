@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { AvailabilityMatrix } from "../../components/AvailabilityMatrix";
-import { generateId, nextCode, getSectionKey, sectionLabel } from "../../lib/schema";
+import { generateId, nextCode, getSectionKey, sectionLabel, migrateTeacherPreferredSections } from "../../lib/schema";
 
 type Slot = { day: string; start: string; end: string };
 
@@ -50,18 +50,38 @@ export default function TeachersPage() {
   const [toastMsg, setToastMsg] = useState("");
 
   useEffect(() => {
+    let parsedClasses: ClassUnit[] = [];
+    const storedCls = localStorage.getItem("eduflow_classes");
+    if (storedCls) {
+      try {
+        parsedClasses = JSON.parse(storedCls).map((c: any) => ({
+          id: c.id, name: c.name, grade: c.grade || c.category || "", subject: c.subject || "",
+        }));
+        setClasses(parsedClasses);
+      } catch {}
+    }
+
     const storedT = localStorage.getItem("eduflow_teachers");
     if (storedT) {
       try {
         const parsed = JSON.parse(storedT);
-        const migrated = parsed.map((t: any) => ({
-          ...t,
-          id: t.id || generateId("tea"),
-          subjects: t.subjects || (t.subject ? [t.subject] : []),
-          // Migrate old preferredClasses to preferredSections
-          preferredSections: t.preferredSections || [],
-        }));
+        let migratedAny = false;
+        const migrated = parsed.map((t: any) => {
+          const preferredSections = migrateTeacherPreferredSections(t, parsedClasses);
+          if (!t.preferredSections?.length && (t.preferredClasses?.length || 0) > 0) {
+            migratedAny = true;
+          }
+          return {
+            ...t,
+            id: t.id || generateId("tea"),
+            subjects: t.subjects || (t.subject ? [t.subject] : []),
+            preferredSections,
+          };
+        });
         setTeachers(migrated);
+        if (migratedAny) {
+          localStorage.setItem("eduflow_teachers", JSON.stringify(migrated));
+        }
       } catch {}
     }
     const storedC = localStorage.getItem("eduflow_courses") || localStorage.getItem("eduflow_lessons");
@@ -73,16 +93,6 @@ export default function TeachersPage() {
           return { name: c.name || "", grade: c.grade || c.category || "" };
         }).filter((c: Course) => c.name);
         setCourses(normalized);
-      } catch {}
-    }
-    const storedCls = localStorage.getItem("eduflow_classes");
-    if (storedCls) {
-      try {
-        const parsed = JSON.parse(storedCls);
-        const normalized = parsed.map((c: any) => ({
-          id: c.id, name: c.name, grade: c.grade || c.category || "", subject: c.subject || "",
-        }));
-        setClasses(normalized);
       } catch {}
     }
     const storedSch = localStorage.getItem("eduflow_schedule");

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Plus, X } from "lucide-react";
-import { SCHEDULE_DAYS, isValidTimeSlot } from "../../lib/schema";
+import { SCHEDULE_DAYS, isValidTimeSlot, isSlotAvailable } from "../../lib/schema";
 
 interface GridViewProps {
   schedule: any[];
@@ -58,7 +58,48 @@ export function GridView({ schedule, onUpdate }: GridViewProps) {
     } catch { /* noop */ }
   }, [modal]);
 
-  const teacherName = (t: any) => t.name || `${t.lastName || ""} ${t.firstName || ""}`.trim();
+  const teacherName = (t: any) => `${t.lastName || ""} ${t.firstName || ""}`.trim() || t.name || "";
+
+  const getEnrolledStudentIds = (className: string, subject: string) => {
+    try {
+      const students = JSON.parse(localStorage.getItem("eduflow_students") || "[]");
+      return students
+        .filter((s: any) =>
+          s.enrollments?.some((e: any) => e.className === className && e.lessonName === subject)
+        )
+        .map((s: any) => s.id);
+    } catch {
+      return [];
+    }
+  };
+
+  const sessionStudentIds = (session: any, students: any[]) =>
+    students
+      .filter((s: any) =>
+        s.enrollments?.some(
+          (e: any) => e.className === session.groupName && e.lessonName === session.subject
+        )
+      )
+      .map((s: any) => s.id);
+
+  const hasStudentTimeConflict = (
+    current: any[],
+    day: string,
+    startH: number,
+    endH: number,
+    studentIds: string[],
+    students: any[]
+  ) => {
+    if (!studentIds.length) return false;
+    for (const session of current) {
+      if (session.day !== day) continue;
+      const { sh, eh } = parseTime(session.time);
+      if (!overlap(startH, endH, sh, eh)) continue;
+      const ids = sessionStudentIds(session, students);
+      if (ids.some((id: string) => studentIds.includes(id))) return true;
+    }
+    return false;
+  };
 
   const persistSchedule = (next: any[]) => {
     localStorage.setItem("eduflow_schedule", JSON.stringify(next));
@@ -82,7 +123,41 @@ export function GridView({ schedule, onUpdate }: GridViewProps) {
     }
     const time = `${pad(startH)}-${pad(endH)}`;
 
+    const teacher = refData.teachers.find((t: any) => teacherName(t) === form.teacher);
+    if (teacher) {
+      const teaches =
+        (teacher.subjects && teacher.subjects.includes(form.subject)) ||
+        teacher.subject === form.subject;
+      if (!teaches) {
+        alert("⚠ Ο καθηγητής δεν διδάσκει αυτό το μάθημα.");
+        return;
+      }
+      for (let h = startH; h < endH; h++) {
+        if (!isSlotAvailable(teacher.availability, teacher.lockedSlots, modal.day, pad(h))) {
+          alert("⚠ Ο καθηγητής δεν είναι διαθέσιμος σε αυτό το διάστημα.");
+          return;
+        }
+      }
+    }
+
     const current = JSON.parse(localStorage.getItem("eduflow_schedule") || "[]");
+    const students = JSON.parse(localStorage.getItem("eduflow_students") || "[]");
+    const enrolledIds = getEnrolledStudentIds(form.className, form.subject);
+
+    if (hasStudentTimeConflict(current, modal.day, startH, endH, enrolledIds, students)) {
+      alert("⚠ Ένας ή περισσότεροι μαθητές έχουν ήδη μάθημα σε αυτό το διάστημα.");
+      return;
+    }
+
+    for (const st of students.filter((s: any) => enrolledIds.includes(s.id))) {
+      for (let h = startH; h < endH; h++) {
+        if (!isSlotAvailable(st.availability, st.lockedSlots, modal.day, pad(h))) {
+          alert(`⚠ Ο μαθητής ${st.lastName || ""} ${st.firstName || ""} δεν είναι διαθέσιμος.`);
+          return;
+        }
+      }
+    }
+
     const clash = current.find((s: any) => {
       if (s.day !== modal.day) return false;
       const { sh, eh } = parseTime(s.time);
