@@ -12,10 +12,11 @@ export function ClassesView({ schedule, classes, students }: any) {
         const roomName = sessions.length > 0 ? sessions[0].room : "-";
 
         // 2. Safe Student Filter
-        const classStudents = students.filter((s: any) => 
-          s.classId === cls.id || 
-          s.className === cls.name || 
-          s.enrollments?.some((e: any) => e.classId === cls.id || e.className === cls.name)
+        const classStudents = students.filter((s: any) =>
+          s.enrollments?.some((e: any) =>
+            (e.classId === cls.id || e.className === cls.name) &&
+            (!cls.subject || e.lessonName === cls.subject)
+          )
         );
 
         return (

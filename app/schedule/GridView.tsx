@@ -2,13 +2,14 @@
 
 import { useState, useEffect } from "react";
 import { Plus, X } from "lucide-react";
+import { SCHEDULE_DAYS, isValidTimeSlot } from "../../lib/schema";
 
 interface GridViewProps {
   schedule: any[];
   onUpdate?: () => void;
 }
 
-const DAYS = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"];
+const DAYS = [...SCHEDULE_DAYS];
 const BASE_HOUR = 9;
 const HOURS = Array.from({ length: 14 }, (_, i) => i + BASE_HOUR); // 9..22
 const pad = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -74,7 +75,11 @@ export function GridView({ schedule, onUpdate }: GridViewProps) {
     if (!form.className || !form.subject || !form.teacher) { alert("Συμπλήρωσε Τμήμα, Μάθημα και Καθηγητή."); return; }
     const startH = parseInt(modal.time);
     const dur = Number(form.duration) || 1;
-    const endH = Math.min(startH + dur, BASE_HOUR + HOURS.length);
+    const endH = startH + dur;
+    if (!isValidTimeSlot(modal.day, startH, endH)) {
+      alert("⚠ Το διάστημα είναι εκτός ωραρίου λειτουργίας.");
+      return;
+    }
     const time = `${pad(startH)}-${pad(endH)}`;
 
     const current = JSON.parse(localStorage.getItem("eduflow_schedule") || "[]");

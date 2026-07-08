@@ -6,15 +6,12 @@ import { GridView } from "./GridView";
 import { TeachersView } from "./TeachersView";
 import { RoomsView } from "./RoomsView";
 import { Zap, Trash2, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
-import { optimizeSchedule, type Session, type OptimizationReport } from "../../lib/schema";
+import { optimizeSchedule, type Session, type OptimizationReport, SCHEDULE_DAYS, getDayHours, isSlotAvailable, sectionKey } from "../../lib/schema";
 
-const DAYS_MAP = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"];
+const DAYS_MAP = [...SCHEDULE_DAYS];
 
 const makeKey = (id: string, day: string, time: string) => `${id}|${day}|${time}`;
 
-function genDayHours(day: string): number[] {
-  return day === "Σάββατο" ? [9, 10, 11, 12, 13, 14, 15, 16] : [14, 15, 16, 17, 18, 19, 20, 21, 22];
-}
 function genHH(h: number) { return `${String(h).padStart(2, "0")}:00`; }
 
 function splitBlocks(total: number): number[] {
@@ -24,25 +21,6 @@ function splitBlocks(total: number): number[] {
   if (rem === 1) blocks.push(1);
   return blocks.length ? blocks : [1];
 }
-
-function genIsAvailable(availability: any[], lockedSlots: any[], day: string, time: string): boolean {
-  if (lockedSlots?.some((sl: any) => {
-    const start = parseInt(sl.start, 10);
-    const end = parseInt(sl.end, 10);
-    const h = parseInt(time, 10);
-    return sl.day === day && h >= start && h < end;
-  })) return false;
-  if (availability && availability.length > 0) {
-    return availability.some((sl: any) => {
-        const start = parseInt(sl.start, 10);
-        const end = parseInt(sl.end, 10);
-        const h = parseInt(time, 10);
-        return sl.day === day && h >= start && h < end;
-    });
-  }
-  return true;
-}
-
 // ⭐ ISSUE #3: ΤΕΤΡΑΓΩΝΙΚΟ gap penalty (κενό 2ω = 4× όχι 2×)
 function internalGapsSquared(hours: number[]): number {
   if (hours.length < 2) return 0;
@@ -127,7 +105,7 @@ function generateSchedule(data: { students: any[]; teachers: any[]; classes: any
     const nm = c.name || c.className;
     if (nm) {
       classGrade[nm] = c.grade || c.category || "";
-      if (c.subject) classIdMap[`${nm}#${c.subject}`] = c.id;
+      if (c.subject) classIdMap[sectionKey(nm, c.subject)] = c.id;
     }
   });
 
@@ -140,9 +118,6 @@ function generateSchedule(data: { students: any[]; teachers: any[]; classes: any
   const schedule: any[] = [];
   const unplaced: any[] = [];
   const roomNames = (rooms || []).map((r: any) => r.name || r.title || r).filter(Boolean);
-
-  // ⭐ ISSUE #1: section key = className + lessonName (subject-specific)
-  const sectionKey = (className: string, lessonName: string) => `${className}#${lessonName}`;
 
   const pairs: Record<string, any> = {};
   students.forEach((s) => {
@@ -210,7 +185,7 @@ function generateSchedule(data: { students: any[]; teachers: any[]; classes: any
           const dayIdx = DAYS_MAP.indexOf(day);
           if (usedDayIndices.some((uIdx) => Math.abs(uIdx - dayIdx) < minGap)) continue;
 
-          const availableHours = genDayHours(day);
+          const availableHours = getDayHours(day);
 
           const exceedsDaily = ses.students.some((st: any) => {
             const cur = availableHours.filter((hh) => studentBusy.has(makeKey(st.id, day, genHH(hh)))).length;
@@ -231,11 +206,10 @@ function generateSchedule(data: { students: any[]; teachers: any[]; classes: any
               const tKey = makeKey(tName, day, ts);
               const gKey = makeKey(secKey, day, ts);
               if (teacherBusy.has(tKey) || groupBusy.has(gKey)) { possible = false; break; }
-              if (!genIsAvailable(teacher.availability, teacher.lockedSlots, day, ts)) { possible = false; break; }
-              // ⭐ ISSUE #2: student conflict + availability
+              if (!isSlotAvailable(teacher.availability, teacher.lockedSlots, day, ts)) { possible = false; break; }
               for (const st of ses.students) {
                 const sKey = makeKey(st.id, day, ts);
-                if (studentBusy.has(sKey) || !genIsAvailable(st.availability, st.lockedSlots, day, ts)) { possible = false; break; }
+                if (studentBusy.has(sKey) || !isSlotAvailable(st.availability, st.lockedSlots, day, ts)) { possible = false; break; }
               }
               if (!possible) break;
               if (roomNames.length > 0) {
@@ -442,6 +416,7 @@ export default function SchedulePage() {
   const [search, setSearch] = useState("");
   const [validationIssues, setValidationIssues] = useState<any[] | null>(null);
   const [optimizationReport, setOptimizationReport] = useState<OptimizationReport | null>(null);
+  const [unplacedSessions, setUnplacedSessions] = useState<any[] | null>(null);
 
   const loadData = () => {
     try {
@@ -511,7 +486,8 @@ export default function SchedulePage() {
     console.log("🔄 Running optimization engine...");
     const optimizationResult = optimizeSchedule(sessionsWithStudents, data.students, data.teachers, {
       maxIterationsPerRun: 50,
-      numRestarts: 3
+      numRestarts: 3,
+      lessons: data.lessons,
     });
     console.log("✅ Optimization complete:", optimizationResult.report);
 
@@ -531,6 +507,7 @@ export default function SchedulePage() {
 
     localStorage.setItem("eduflow_schedule", JSON.stringify(optimizedSchedule));
     setOptimizationReport(optimizationResult.report);
+    setUnplacedSessions(result.unplaced.length > 0 ? result.unplaced : null);
     loadData();
 
     const globalScoreReport = calculateGlobalScore(optimizedSchedule, data.students, data.teachers, data.lessons);
@@ -542,6 +519,8 @@ export default function SchedulePage() {
   const handleClearSchedule = () => {
     if (confirm("Καθαρισμός προγράμματος;")) {
       localStorage.setItem("eduflow_schedule", "[]");
+      setOptimizationReport(null);
+      setUnplacedSessions(null);
       loadData();
     }
   };
@@ -578,6 +557,52 @@ export default function SchedulePage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {unplacedSessions && unplacedSessions.length > 0 && (
+        <div className="mb-6 p-4 rounded-2xl border bg-amber-950/20 border-amber-900/40">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-black uppercase tracking-wider text-amber-400">
+              ⚠ Μη τοποθετημένα τμήματα ({unplacedSessions.length})
+            </p>
+            <button onClick={() => setUnplacedSessions(null)} className="text-slate-500 hover:text-white text-xs">✕</button>
+          </div>
+          <div className="space-y-1.5">
+            {unplacedSessions.map((u, i) => (
+              <div key={i} className="text-[11px] px-3 py-2 rounded-xl border bg-[#0b0e14] border-amber-900/30 text-amber-200">
+                <span className="font-bold text-white">{u.className} · {u.lessonName}</span>
+                <span className="text-amber-400"> — {u.reason}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {optimizationReport && (
+        <div className="mb-6 p-4 rounded-2xl border bg-[#0b0e14] border-indigo-900/40">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-black uppercase tracking-wider text-indigo-400">⚡ Αποτέλεσμα Βελτιστοποίησης</p>
+            <button onClick={() => setOptimizationReport(null)} className="text-slate-500 hover:text-white text-xs">✕</button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
+            <div className="bg-[#1e2330] rounded-xl p-3 border border-slate-800">
+              <p className="text-slate-500 uppercase">Βελτίωση</p>
+              <p className="text-emerald-400 font-bold text-sm">{optimizationReport.improvementPercent.toFixed(1)}%</p>
+            </div>
+            <div className="bg-[#1e2330] rounded-xl p-3 border border-slate-800">
+              <p className="text-slate-500 uppercase">Κενά που αφαιρέθηκαν</p>
+              <p className="text-white font-bold text-sm">{optimizationReport.gapsRemoved}</p>
+            </div>
+            <div className="bg-[#1e2330] rounded-xl p-3 border border-slate-800">
+              <p className="text-slate-500 uppercase">Μέρες λιγότερες</p>
+              <p className="text-white font-bold text-sm">{optimizationReport.attendanceDaysReduced}</p>
+            </div>
+            <div className="bg-[#1e2330] rounded-xl p-3 border border-slate-800">
+              <p className="text-slate-500 uppercase">Χρόνος</p>
+              <p className="text-white font-bold text-sm">{optimizationReport.executionTimeMs}ms</p>
+            </div>
+          </div>
         </div>
       )}
 

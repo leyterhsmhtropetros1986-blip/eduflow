@@ -686,6 +686,71 @@ export type OptimizationReport = {
   executionTimeMs: number;
 };
 
+/** Canonical schedule days (Mon–Sat) */
+export const SCHEDULE_DAYS = [
+  "Δευτέρα",
+  "Τρίτη",
+  "Τετάρτη",
+  "Πέμπτη",
+  "Παρασκευή",
+  "Σάββατο",
+] as const;
+
+/** Valid start hours per day — single source of truth for generator + optimizer */
+export function getDayHours(day: string): number[] {
+  return day === "Σάββατο"
+    ? [9, 10, 11, 12, 13, 14, 15, 16]
+    : [14, 15, 16, 17, 18, 19, 20, 21, 22];
+}
+
+export type ScheduleConstraintContext = {
+  students: Student[];
+  teachers: Teacher[];
+  lessons?: Array<{ name?: string; minGapDays?: number } | string>;
+};
+
+export function teacherDisplayName(t: Teacher): string {
+  return `${t.lastName || ""} ${t.firstName || ""}`.trim();
+}
+
+/** Availability check — locked slots block; empty availability = always free */
+export function isSlotAvailable(
+  availability: Slot[] | undefined,
+  lockedSlots: Slot[] | undefined,
+  day: string,
+  time: string
+): boolean {
+  const hour = parseInt(time, 10);
+  if (lockedSlots?.some((sl) => {
+    const start = parseInt(sl.start, 10);
+    const end = parseInt(sl.end, 10);
+    return sl.day === day && hour >= start && hour < end;
+  })) {
+    return false;
+  }
+  if (availability && availability.length > 0) {
+    return availability.some((sl) => {
+      const start = parseInt(sl.start, 10);
+      const end = parseInt(sl.end, 10);
+      return sl.day === day && hour >= start && hour < end;
+    });
+  }
+  return true;
+}
+
+function buildMinGapLookup(
+  lessons?: ScheduleConstraintContext["lessons"]
+): Map<string, number> {
+  const map = new Map<string, number>();
+  (lessons || []).forEach((l) => {
+    const name = typeof l === "string" ? l : l?.name;
+    if (!name) return;
+    const minGap = typeof l === "object" ? (l.minGapDays ?? 1) : 1;
+    map.set(name, minGap);
+  });
+  return map;
+}
+
 /**
  * Parse time string to start and end hours
  */
@@ -697,34 +762,27 @@ function parseTime(time: string): { start: number; end: number } {
 }
 
 /**
- * HARD CONSTRAINT: Validate operating hours
- * Monday-Friday: 14:00-23:00
- * Saturday: 09:00-17:00
- * Sunday: disabled
+ * HARD CONSTRAINT: Validate operating hours (aligned with getDayHours)
+ * Weekdays: starts 14–22, ends by 23
+ * Saturday: starts 9–16, ends by 17
  */
 export function isValidTimeSlot(
   day: string,
   startHour: number,
   endHour: number
 ): boolean {
-  // Sunday is disabled
-  if (day === "Κυριακή") {
+  if (day === "Κυριακή" || !(SCHEDULE_DAYS as readonly string[]).includes(day)) {
     return false;
   }
-  
-  // Saturday: 09:00-17:00
-  if (day === "Σάββατο") {
-    return startHour >= 9 && endHour <= 17;
-  }
-  
-  // Monday-Friday: 14:00-23:00
-  const weekdays = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή"];
-  if (weekdays.includes(day)) {
-    return startHour >= 14 && endHour <= 23;
-  }
-  
-  // Unknown day
-  return false;
+  const hours = getDayHours(day);
+  if (!hours.length) return false;
+  const maxStart = hours[hours.length - 1];
+  return (
+    hours.includes(startHour) &&
+    endHour > startHour &&
+    endHour - 1 <= maxStart &&
+    endHour <= maxStart + 1
+  );
 }
 
 /**
@@ -915,77 +973,158 @@ export function calculateScheduleScore(
 }
 
 /**
- * Check if schedule violates hard constraints
+ * Check if schedule violates hard constraints.
+ * With context: full validation (availability, 4h/day, minGap, group conflicts).
  */
-export function hasHardConstraintViolations(schedule: Session[]): boolean {
-  // Check student overlaps
-  const studentSlots = new Map<string, Set<string>>();
-  
+export function hasHardConstraintViolations(
+  schedule: Session[],
+  context?: ScheduleConstraintContext
+): boolean {
   for (const session of schedule) {
     const { start, end } = parseTime(session.time);
-    
+    if (!isValidTimeSlot(session.day, start, end)) {
+      return true;
+    }
+  }
+
+  const studentSlots = new Map<string, Set<string>>();
+  for (const session of schedule) {
+    const { start, end } = parseTime(session.time);
     for (const studentId of session.students || []) {
       if (!studentSlots.has(studentId)) {
         studentSlots.set(studentId, new Set());
       }
-      
       const slots = studentSlots.get(studentId)!;
-      
       for (let h = start; h < end; h++) {
         const slotKey = `${session.day}_${h}`;
-        if (slots.has(slotKey)) {
-          return true;  // Student overlap detected
-        }
+        if (slots.has(slotKey)) return true;
         slots.add(slotKey);
       }
     }
   }
-  
-  // Check teacher overlaps
+
   const teacherSlots = new Map<string, Set<string>>();
-  
   for (const session of schedule) {
     const { start, end } = parseTime(session.time);
-    
     if (!teacherSlots.has(session.teacher)) {
       teacherSlots.set(session.teacher, new Set());
     }
-    
     const slots = teacherSlots.get(session.teacher)!;
-    
     for (let h = start; h < end; h++) {
       const slotKey = `${session.day}_${h}`;
-      if (slots.has(slotKey)) {
-        return true;  // Teacher overlap detected
-      }
+      if (slots.has(slotKey)) return true;
       slots.add(slotKey);
     }
   }
-  
-  // Check room overlaps
+
   const roomSlots = new Map<string, Set<string>>();
-  
   for (const session of schedule) {
     if (!session.room) continue;
-    
     const { start, end } = parseTime(session.time);
-    
     if (!roomSlots.has(session.room)) {
       roomSlots.set(session.room, new Set());
     }
-    
     const slots = roomSlots.get(session.room)!;
-    
     for (let h = start; h < end; h++) {
       const slotKey = `${session.day}_${h}`;
-      if (slots.has(slotKey)) {
-        return true;  // Room overlap detected
-      }
+      if (slots.has(slotKey)) return true;
       slots.add(slotKey);
     }
   }
-  
-  return false;  // No violations
+
+  const groupSlots = new Map<string, Set<string>>();
+  for (const session of schedule) {
+    const groupKey = `${session.groupName}#${session.subject}`;
+    const { start, end } = parseTime(session.time);
+    if (!groupSlots.has(groupKey)) {
+      groupSlots.set(groupKey, new Set());
+    }
+    const slots = groupSlots.get(groupKey)!;
+    for (let h = start; h < end; h++) {
+      const slotKey = `${session.day}_${h}`;
+      if (slots.has(slotKey)) return true;
+      slots.add(slotKey);
+    }
+  }
+
+  if (!context) return false;
+
+  const teacherByName = new Map(
+    context.teachers.map((t) => [teacherDisplayName(t), t])
+  );
+  const studentById = new Map(context.students.map((s) => [s.id, s]));
+  const minGapLookup = buildMinGapLookup(context.lessons);
+  const studentDayHours = new Map<string, Map<string, number>>();
+
+  for (const session of schedule) {
+    const { start, end } = parseTime(session.time);
+    const teacher = teacherByName.get(session.teacher);
+
+    for (let h = start; h < end; h++) {
+      const ts = `${String(h).padStart(2, "0")}:00`;
+      if (
+        teacher &&
+        !isSlotAvailable(
+          teacher.availability,
+          (teacher as Teacher & { lockedSlots?: Slot[] }).lockedSlots,
+          session.day,
+          ts
+        )
+      ) {
+        return true;
+      }
+
+      for (const studentId of session.students || []) {
+        const student = studentById.get(studentId);
+        if (
+          student &&
+          !isSlotAvailable(
+            student.availability,
+            (student as Student & { lockedSlots?: Slot[] }).lockedSlots,
+            session.day,
+            ts
+          )
+        ) {
+          return true;
+        }
+
+        if (!studentDayHours.has(studentId)) {
+          studentDayHours.set(studentId, new Map());
+        }
+        const dayMap = studentDayHours.get(studentId)!;
+        dayMap.set(session.day, (dayMap.get(session.day) || 0) + 1);
+      }
+    }
+  }
+
+  for (const dayMap of studentDayHours.values()) {
+    for (const hours of dayMap.values()) {
+      if (hours > 4) return true;
+    }
+  }
+
+  const sectionSessions = new Map<string, Session[]>();
+  for (const session of schedule) {
+    const k = `${session.groupName}#${session.subject}`;
+    if (!sectionSessions.has(k)) sectionSessions.set(k, []);
+    sectionSessions.get(k)!.push(session);
+  }
+
+  for (const sessions of sectionSessions.values()) {
+    const minGap = minGapLookup.get(sessions[0].subject) ?? 1;
+    const dayIndices = sessions
+      .map((s) => SCHEDULE_DAYS.indexOf(s.day as (typeof SCHEDULE_DAYS)[number]))
+      .filter((i) => i >= 0);
+    for (let i = 0; i < dayIndices.length; i++) {
+      for (let j = i + 1; j < dayIndices.length; j++) {
+        if (Math.abs(dayIndices[i] - dayIndices[j]) < minGap) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -994,7 +1133,8 @@ export function hasHardConstraintViolations(schedule: Session[]): boolean {
 export function tryMoveSessionToAdjacentHour(
   schedule: Session[],
   sessionId: string,
-  direction: 'earlier' | 'later'
+  direction: 'earlier' | 'later',
+  context?: ScheduleConstraintContext
 ): Session[] | null {
   const sessionIndex = schedule.findIndex(s => s.id === sessionId);
   if (sessionIndex === -1) return null;
@@ -1019,7 +1159,7 @@ export function tryMoveSessionToAdjacentHour(
   };
   
   // Check if move is valid
-  if (hasHardConstraintViolations(newSchedule)) {
+  if (hasHardConstraintViolations(newSchedule, context)) {
     return null;
   }
   
@@ -1032,7 +1172,8 @@ export function tryMoveSessionToAdjacentHour(
 export function tryMoveSessionToAnyHour(
   schedule: Session[],
   sessionId: string,
-  newHour: number
+  newHour: number,
+  context?: ScheduleConstraintContext
 ): Session[] | null {
   const sessionIndex = schedule.findIndex(s => s.id === sessionId);
   if (sessionIndex === -1) return null;
@@ -1053,7 +1194,7 @@ export function tryMoveSessionToAnyHour(
   const newSchedule = [...schedule];
   newSchedule[sessionIndex] = { ...session, time: newTime };
   
-  if (hasHardConstraintViolations(newSchedule)) return null;
+  if (hasHardConstraintViolations(newSchedule, context)) return null;
   
   return newSchedule;
 }
@@ -1064,7 +1205,8 @@ export function tryMoveSessionToAnyHour(
 export function tryMoveSessionToDay(
   schedule: Session[],
   sessionId: string,
-  newDay: string
+  newDay: string,
+  context?: ScheduleConstraintContext
 ): Session[] | null {
   const sessionIndex = schedule.findIndex(s => s.id === sessionId);
   if (sessionIndex === -1) return null;
@@ -1080,7 +1222,7 @@ export function tryMoveSessionToDay(
   const newSchedule = [...schedule];
   newSchedule[sessionIndex] = { ...session, day: newDay };
   
-  if (hasHardConstraintViolations(newSchedule)) return null;
+  if (hasHardConstraintViolations(newSchedule, context)) return null;
   
   return newSchedule;
 }
@@ -1091,7 +1233,8 @@ export function tryMoveSessionToDay(
 export function trySwapSessions(
   schedule: Session[],
   sessionId1: string,
-  sessionId2: string
+  sessionId2: string,
+  context?: ScheduleConstraintContext
 ): Session[] | null {
   const idx1 = schedule.findIndex(s => s.id === sessionId1);
   const idx2 = schedule.findIndex(s => s.id === sessionId2);
@@ -1116,7 +1259,7 @@ export function trySwapSessions(
   newSchedule[idx1] = { ...session1, day: session2.day, time: session2.time };
   newSchedule[idx2] = { ...session2, day: session1.day, time: session1.time };
   
-  if (hasHardConstraintViolations(newSchedule)) return null;
+  if (hasHardConstraintViolations(newSchedule, context)) return null;
   
   return newSchedule;
 }
@@ -1128,7 +1271,8 @@ function localSearchOptimization(
   initialSchedule: Session[],
   students: Student[],
   teachers: Teacher[],
-  maxIterations: number = 50
+  maxIterations: number = 50,
+  context?: ScheduleConstraintContext
 ): { schedule: Session[]; iterations: number } {
   let currentSchedule = [...initialSchedule];
   let currentScore = calculateScheduleScore(currentSchedule, students, teachers);
@@ -1139,18 +1283,15 @@ function localSearchOptimization(
   let iterations = 0;
   let improved = true;
   
-  const DAYS = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"];
-  const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+  const DAYS = [...SCHEDULE_DAYS];
   
   while (improved && iterations < maxIterations) {
     improved = false;
     iterations++;
     
-    // Try different move types
     for (const session of currentSchedule) {
-      // Move 1: Adjacent hour moves
       for (const direction of ['earlier', 'later'] as const) {
-        const newSchedule = tryMoveSessionToAdjacentHour(currentSchedule, session.id, direction);
+        const newSchedule = tryMoveSessionToAdjacentHour(currentSchedule, session.id, direction, context);
         if (newSchedule) {
           const newScore = calculateScheduleScore(newSchedule, students, teachers);
           if (newScore.totalScore < bestScore.totalScore) {
@@ -1165,10 +1306,10 @@ function localSearchOptimization(
       
       if (improved) break;
       
-      // Move 2: Try moving to any valid hour (sample a few)
+      const dayHours = getDayHours(session.day);
       for (let i = 0; i < 3; i++) {
-        const randomHour = HOURS[Math.floor(Math.random() * HOURS.length)];
-        const newSchedule = tryMoveSessionToAnyHour(currentSchedule, session.id, randomHour);
+        const randomHour = dayHours[Math.floor(Math.random() * dayHours.length)];
+        const newSchedule = tryMoveSessionToAnyHour(currentSchedule, session.id, randomHour, context);
         if (newSchedule) {
           const newScore = calculateScheduleScore(newSchedule, students, teachers);
           if (newScore.totalScore < bestScore.totalScore) {
@@ -1183,10 +1324,9 @@ function localSearchOptimization(
       
       if (improved) break;
       
-      // Move 3: Try moving to another day
       for (const newDay of DAYS) {
         if (newDay === session.day) continue;
-        const newSchedule = tryMoveSessionToDay(currentSchedule, session.id, newDay);
+        const newSchedule = tryMoveSessionToDay(currentSchedule, session.id, newDay, context);
         if (newSchedule) {
           const newScore = calculateScheduleScore(newSchedule, students, teachers);
           if (newScore.totalScore < bestScore.totalScore) {
@@ -1202,7 +1342,6 @@ function localSearchOptimization(
       if (improved) break;
     }
     
-    // Move 4: Try swapping random pairs of sessions
     if (!improved && currentSchedule.length > 1) {
       for (let i = 0; i < Math.min(5, currentSchedule.length); i++) {
         const idx1 = Math.floor(Math.random() * currentSchedule.length);
@@ -1212,7 +1351,8 @@ function localSearchOptimization(
         const newSchedule = trySwapSessions(
           currentSchedule,
           currentSchedule[idx1].id,
-          currentSchedule[idx2].id
+          currentSchedule[idx2].id,
+          context
         );
         
         if (newSchedule) {
@@ -1235,23 +1375,27 @@ function localSearchOptimization(
 /**
  * Shuffle schedule sessions randomly (for random restarts)
  */
-function shuffleSchedule(schedule: Session[]): Session[] {
-  const DAYS = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"];
-  const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+function shuffleSchedule(
+  schedule: Session[],
+  context?: ScheduleConstraintContext
+): Session[] {
+  const DAYS = [...SCHEDULE_DAYS];
   
   const shuffled = schedule.map(session => {
     const { start, end } = parseTime(session.time);
     const duration = end - start;
     
-    // Try random day and hour
     for (let attempts = 0; attempts < 20; attempts++) {
       const randomDay = DAYS[Math.floor(Math.random() * DAYS.length)];
-      const randomHour = HOURS[Math.floor(Math.random() * (HOURS.length - duration))];
+  const dayHours = getDayHours(randomDay);
+      const maxStart = dayHours[dayHours.length - 1];
+      const validStarts = dayHours.filter((h) => h + duration - 1 <= maxStart);
+      if (!validStarts.length) continue;
+      const randomHour = validStarts[Math.floor(Math.random() * validStarts.length)];
       const newEnd = randomHour + duration;
       
-      // HARD CONSTRAINT: Validate operating hours
       if (!isValidTimeSlot(randomDay, randomHour, newEnd)) {
-        continue;  // Try another random position
+        continue;
       }
       
       const newTime = `${String(randomHour).padStart(2, '0')}:00-${String(newEnd).padStart(2, '0')}:00`;
@@ -1260,12 +1404,11 @@ function shuffleSchedule(schedule: Session[]): Session[] {
         s.id === session.id ? { ...s, day: randomDay, time: newTime } : s
       );
       
-      if (!hasHardConstraintViolations(testSchedule)) {
+      if (!hasHardConstraintViolations(testSchedule, context)) {
         return { ...session, day: randomDay, time: newTime };
       }
     }
     
-    // If can't find valid random position, keep original
     return session;
   });
   
@@ -1283,14 +1426,19 @@ export function optimizeSchedule(
   options: {
     maxIterationsPerRun?: number;
     numRestarts?: number;
+    lessons?: ScheduleConstraintContext["lessons"];
   } = {}
 ): { schedule: Session[]; report: OptimizationReport } {
   const startTime = Date.now();
   
   const maxIterationsPerRun = options.maxIterationsPerRun || 50;
   const numRestarts = options.numRestarts || 3;
+  const context: ScheduleConstraintContext = {
+    students,
+    teachers,
+    lessons: options.lessons,
+  };
   
-  // Calculate initial score
   const initialScore = calculateScheduleScore(initialSchedule, students, teachers);
   const initialScoreValue = initialScore.totalScore;
   const initialGaps = initialScore.studentGapCount;
@@ -1300,8 +1448,7 @@ export function optimizeSchedule(
   let globalBestScore = initialScore;
   let totalIterations = 0;
   
-  // Run 1: Optimize from initial schedule
-  const run1 = localSearchOptimization(initialSchedule, students, teachers, maxIterationsPerRun);
+  const run1 = localSearchOptimization(initialSchedule, students, teachers, maxIterationsPerRun, context);
   const run1Score = calculateScheduleScore(run1.schedule, students, teachers);
   totalIterations += run1.iterations;
   
@@ -1310,13 +1457,10 @@ export function optimizeSchedule(
     globalBestScore = run1Score;
   }
   
-  // Additional runs: Random restarts
   for (let restart = 0; restart < numRestarts - 1; restart++) {
-    // Create randomized starting point
-    const shuffled = shuffleSchedule(globalBestSchedule);
+    const shuffled = shuffleSchedule(globalBestSchedule, context);
     
-    // Optimize from this starting point
-    const runResult = localSearchOptimization(shuffled, students, teachers, maxIterationsPerRun);
+    const runResult = localSearchOptimization(shuffled, students, teachers, maxIterationsPerRun, context);
     const runScore = calculateScheduleScore(runResult.schedule, students, teachers);
     totalIterations += runResult.iterations;
     
