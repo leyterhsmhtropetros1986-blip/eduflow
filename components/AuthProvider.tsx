@@ -21,6 +21,7 @@ import {
   type WorkspaceInfo,
 } from "../lib/auth/workspace-auth";
 import { setActiveWorkspaceId } from "../lib/data/workspace";
+import { E2E_WORKSPACE_ID, isE2EBypass } from "../lib/test/e2e";
 
 const UNAUTHED_PATHS = ["/login", "/signup", "/portal"];
 const ONBOARDING_PATH = "/onboarding";
@@ -67,6 +68,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadWorkspace]);
 
   useEffect(() => {
+    if (isE2EBypass()) {
+      setActiveWorkspaceId(E2E_WORKSPACE_ID);
+      setWorkspace({
+        id: E2E_WORKSPACE_ID,
+        name: "E2E Test Workspace",
+        role: "owner",
+      });
+      setUser({ id: "e2e-user", email: "e2e@test.local" } as AuthUser);
+      setSession({ user: { id: "e2e-user", email: "e2e@test.local" } } as AuthSession);
+      setLoading(false);
+      return;
+    }
+
     let mounted = true;
 
     (async () => {
@@ -106,6 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadWorkspace]);
 
   useEffect(() => {
+    if (isE2EBypass()) return;
     if (loading) return;
     if (!session && !isUnauthedPath) {
       router.replace("/login");
@@ -143,7 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [user, session, workspace, loading, signOut, refreshWorkspace]
   );
 
-  if (loading) {
+  if (!isE2EBypass() && loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0b0e14] text-white">
         <div className="text-center space-y-3">
@@ -154,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!session && !isUnauthedPath) {
+  if (!isE2EBypass() && !session && !isUnauthedPath) {
     return null;
   }
 

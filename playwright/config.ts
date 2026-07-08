@@ -1,25 +1,30 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
-  testDir: './app/tests', // Ψάχνει τα τεστ εκεί που το έβαλες
+  testDir: "../app/tests",
   fullyParallel: false,
-  retries: 0,
-  reporter: 'list', // Θα σου δείχνει αναλυτικά τι κάνει στο τερματικό
+  retries: process.env.CI ? 1 : 0,
+  reporter: "list",
   use: {
-    baseURL: 'http://localhost:3000',
-    trace: 'on-first-retry',
+    baseURL: "http://127.0.0.1:3000",
+    trace: "on-first-retry",
   },
-  /* Αυτό αναλαμβάνει να ξεκινήσει τον Next.js server μόνο του! */
   webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:3000',
+    command: "npm run dev",
+    url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 120000, // Δίνουμε 2 λεπτά χρόνο στο Codespaces να κάνει build
+    timeout: 120000,
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_EDUFLOW_E2E_BYPASS: "true",
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL || "https://example.supabase.co",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "test-anon-key",
+    },
   },
   projects: [
     {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
 });

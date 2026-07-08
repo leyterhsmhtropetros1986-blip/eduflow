@@ -10,6 +10,7 @@ import {
 } from "../lib/data/cloud-sync";
 import { installStorageBridge } from "../lib/data/storage-bridge";
 import { getWorkspaceId, hasWorkspace } from "../lib/data/workspace";
+import { isE2EBypass } from "../lib/test/e2e";
 
 const SKIP_SYNC_PATHS = ["/login", "/signup", "/portal", "/onboarding"];
 
@@ -19,7 +20,7 @@ type Props = {
 
 export function DataSyncProvider({ children }: Props) {
   const pathname = usePathname();
-  const skipSync = SKIP_SYNC_PATHS.some(
+  const skipSync = isE2EBypass() || SKIP_SYNC_PATHS.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
   const [ready, setReady] = useState(skipSync);
