@@ -15,7 +15,7 @@ export function translateAuthError(message: string): string {
     return "Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.";
   }
   if (m.includes("fetch failed") || m.includes("network") || m.includes("failed to fetch")) {
-    return "Δεν υπάρχει σύνδεση με Supabase. Έλεγξε NEXT_PUBLIC_SUPABASE_URL / ANON_KEY και ότι τρέξαν τα migrations.";
+    return "Δεν υπάρχει σύνδεση με Supabase. Το project URL είναι λάθος ή λείπει ρύθμιση στο Vercel. Δημιούργησε project στο supabase.com, βάλε URL+key, κάνε Redeploy.";
   }
   if (m.includes("relation") && m.includes("does not exist")) {
     return "Λείπουν πίνακες Supabase. Τρέξε τα migrations 001 + 002 (βλ. supabase/SETUP.md).";

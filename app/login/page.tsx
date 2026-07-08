@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { GraduationCap, LogIn, AlertTriangle } from "lucide-react";
+import { GraduationCap, LogIn } from "lucide-react";
 import { signIn } from "../../lib/auth/auth";
 import { translateAuthError } from "../../lib/auth/errors";
-import { checkAuthConnectivity } from "../../lib/auth/connectivity";
+import { checkAuthConnectivity, type AuthConnectivity } from "../../lib/auth/connectivity";
 import { resolveActiveWorkspace } from "../../lib/auth/workspace-auth";
 import { setActiveWorkspaceId } from "../../lib/data/workspace";
+import { SupabaseSetupBanner } from "../../components/SupabaseSetupBanner";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,11 +17,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [connectivity, setConnectivity] = useState<{
-    configured: boolean;
-    reachable: boolean;
-    message: string;
-  } | null>(null);
+  const [connectivity, setConnectivity] = useState<AuthConnectivity | null>(null);
 
   useEffect(() => {
     checkAuthConnectivity().then(setConnectivity);
@@ -46,7 +43,7 @@ export default function LoginPage() {
     }
   };
 
-  const showSetupWarning = connectivity && (!connectivity.configured || !connectivity.reachable);
+  const supabaseReady = connectivity?.configured && connectivity?.reachable;
 
   return (
     <div className="min-h-screen bg-[#0b0e14] flex items-center justify-center p-4">
@@ -59,18 +56,7 @@ export default function LoginPage() {
           <p className="text-slate-500 text-sm mt-1">Σύνδεση διαχειριστή φροντιστηρίου</p>
         </div>
 
-        {showSetupWarning && (
-          <div className="mb-4 text-amber-300 text-xs bg-amber-950/30 border border-amber-900/40 rounded-xl px-3 py-2 flex gap-2">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Απαιτείται ρύθμιση Supabase</p>
-              <p className="text-amber-200/80 mt-1">{connectivity.message}</p>
-              <p className="text-amber-200/60 mt-1">
-                Οδηγός: <code className="text-amber-100">supabase/SETUP.md</code>
-              </p>
-            </div>
-          </div>
-        )}
+        {connectivity && <SupabaseSetupBanner connectivity={connectivity} />}
 
         <form onSubmit={handleSubmit} className="bg-[#1e2330] border border-slate-800 rounded-3xl p-6 space-y-4 shadow-2xl">
           {error && (
@@ -116,7 +102,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || connectivity === null || !supabaseReady}
             className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
           >
             <LogIn size={16} />

@@ -69,4 +69,6 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbG...
 | Login loop | Έλεγξε redirect URLs + migrations |
 | `relation "workspaces" does not exist` | Τρέξε `002_auth_workspaces_rls.sql` |
 | Cloud sync offline | Σύνδεση + workspace απαιτούνται· έλεγξε RLS |
+| Signup: «Δεν υπάρχει σύνδεση με Supabase» | Το project URL δεν υπάρχει ή είναι λάθος. Δημιούργησε νέο project, βάλε σωστά env vars στο Vercel, **Redeploy** |
+| Env vars changed but app still fails | `NEXT_PUBLIC_*` vars χρειάζονται **νέο deploy** — δεν αλλάζουν live |
 | Signup χωρίς email | Απενεργοποίησε email confirmation ή επιβεβαίωσε inbox |

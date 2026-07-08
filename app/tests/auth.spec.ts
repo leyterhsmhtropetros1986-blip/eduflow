@@ -11,6 +11,6 @@ test.describe("Auth pages", () => {
   test("signup page renders", async ({ page }) => {
     await page.goto("/signup");
     await expect(page.getByRole("heading", { name: "Νέο Φροντιστήριο" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Δημιουργία λογαριασμού" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Δημιουργία λογαριασμού|Αναμονή ρύθμισης Supabase/ })).toBeVisible();
   });
 });

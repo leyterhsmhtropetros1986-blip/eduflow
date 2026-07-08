@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, UserPlus } from "lucide-react";
 import { signUp } from "../../lib/auth/auth";
 import { translateAuthError } from "../../lib/auth/errors";
+import { checkAuthConnectivity, type AuthConnectivity } from "../../lib/auth/connectivity";
 import { createWorkspaceWithOwner } from "../../lib/auth/workspace-auth";
 import { setActiveWorkspaceId } from "../../lib/data/workspace";
 import { hydrateFromCloud } from "../../lib/data/cloud-sync";
 import { installStorageBridge } from "../../lib/data/storage-bridge";
+import { SupabaseSetupBanner } from "../../components/SupabaseSetupBanner";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -19,10 +21,22 @@ export default function SignupPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [connectivity, setConnectivity] = useState<AuthConnectivity | null>(null);
+
+  useEffect(() => {
+    checkAuthConnectivity().then(setConnectivity);
+  }, []);
+
+  const supabaseReady = connectivity?.configured && connectivity?.reachable;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+
+    if (!supabaseReady) {
+      setError("Ρύθμισε πρώτα το Supabase (βλ. οδηγίες παραπάνω) και κάνε Redeploy στο Vercel.");
+      return;
+    }
 
     if (password.length < 6) {
       setError("Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.");
@@ -73,6 +87,8 @@ export default function SignupPage() {
           <p className="text-slate-500 text-sm mt-1">Δημιούργησε λογαριασμό EduFlow</p>
         </div>
 
+        {connectivity && <SupabaseSetupBanner connectivity={connectivity} />}
+
         <form onSubmit={handleSubmit} className="bg-[#1e2330] border border-slate-800 rounded-3xl p-6 space-y-4 shadow-2xl">
           {error && (
             <div className={`text-xs rounded-xl px-3 py-2 border ${
@@ -89,7 +105,7 @@ export default function SignupPage() {
               value={workspaceName}
               onChange={(e) => setWorkspaceName(e.target.value)}
               className="mt-1 w-full bg-[#0b0e14] border border-slate-800 rounded-xl px-4 py-3 text-white text-sm outline-none focus:border-emerald-500"
-              placeholder="π.χ. Φροντιστήριο Αθήνας"
+              placeholder="π.χ. Kybos"
             />
           </div>
 
@@ -101,6 +117,8 @@ export default function SignupPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="mt-1 w-full bg-[#0b0e14] border border-slate-800 rounded-xl px-4 py-3 text-white text-sm outline-none focus:border-emerald-500"
+              placeholder="leyteris@example.com"
+              autoComplete="email"
             />
           </div>
 
@@ -112,6 +130,7 @@ export default function SignupPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="mt-1 w-full bg-[#0b0e14] border border-slate-800 rounded-xl px-4 py-3 text-white text-sm outline-none focus:border-emerald-500"
+              autoComplete="new-password"
             />
           </div>
 
@@ -123,16 +142,17 @@ export default function SignupPage() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               className="mt-1 w-full bg-[#0b0e14] border border-slate-800 rounded-xl px-4 py-3 text-white text-sm outline-none focus:border-emerald-500"
+              autoComplete="new-password"
             />
           </div>
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || connectivity === null || !supabaseReady}
             className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
           >
             <UserPlus size={16} />
-            {loading ? "Δημιουργία..." : "Δημιουργία λογαριασμού"}
+            {loading ? "Δημιουργία..." : supabaseReady ? "Δημιουργία λογαριασμού" : "Αναμονή ρύθμισης Supabase..."}
           </button>
         </form>
 
