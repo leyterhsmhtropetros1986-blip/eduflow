@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   hydrateFromCloud,
   subscribeRealtimeSync,
@@ -8,33 +9,67 @@ import {
   type SyncStatus,
 } from "../lib/data/cloud-sync";
 import { installStorageBridge } from "../lib/data/storage-bridge";
-import { getWorkspaceId } from "../lib/data/workspace";
+import { getWorkspaceId, hasWorkspace } from "../lib/data/workspace";
+
+const SKIP_SYNC_PATHS = ["/login", "/signup", "/portal", "/onboarding"];
 
 type Props = {
   children: React.ReactNode;
 };
 
 export function DataSyncProvider({ children }: Props) {
-  const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState<SyncStatus>("loading");
+  const pathname = usePathname();
+  const skipSync = SKIP_SYNC_PATHS.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`)
+  );
+  const [ready, setReady] = useState(skipSync);
+  const [status, setStatus] = useState<SyncStatus>(skipSync ? "offline" : "loading");
 
   useEffect(() => {
     installStorageBridge();
-    getWorkspaceId();
-
     const unsubStatus = subscribeSyncStatus(setStatus);
 
-    hydrateFromCloud()
-      .catch(() => {})
-      .finally(() => setReady(true));
+    if (skipSync) {
+      setReady(true);
+      return () => unsubStatus();
+    }
 
-    const unsubRealtime = subscribeRealtimeSync();
+    let cancelled = false;
+    let unsubRealtime = () => {};
+
+    const boot = async () => {
+      for (let i = 0; i < 50; i++) {
+        if (cancelled) return;
+        if (hasWorkspace()) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+
+      if (!hasWorkspace()) {
+        setStatus("offline");
+        setReady(true);
+        return;
+      }
+
+      try {
+        await hydrateFromCloud();
+      } catch {
+        /* offline fallback */
+      }
+
+      if (!cancelled) {
+        unsubRealtime = subscribeRealtimeSync();
+        setReady(true);
+      }
+    };
+
+    boot();
 
     return () => {
+      cancelled = true;
       unsubStatus();
       unsubRealtime();
     };
-  }, []);
+  }, [skipSync, pathname]);
 
   if (!ready) {
     return (
@@ -50,7 +85,7 @@ export function DataSyncProvider({ children }: Props) {
 
   return (
     <>
-      {status === "error" && (
+      {!skipSync && status === "error" && (
         <div className="bg-amber-950/90 border-b border-amber-800 text-amber-200 text-xs text-center py-1.5 px-4">
           ⚠ Cloud sync προσωρινά offline — τα δεδομένα αποθηκεύονται τοπικά
         </div>

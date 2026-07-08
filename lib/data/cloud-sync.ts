@@ -101,7 +101,7 @@ const pendingWrites = new Map<string, ReturnType<typeof setTimeout>>();
 const DEBOUNCE_MS = 600;
 
 export function queueCloudWrite(key: string, value: string) {
-  if (!isCloudSyncKey(key) || !isSupabaseConfigured()) return;
+  if (!isCloudSyncKey(key) || !isSupabaseConfigured() || !getWorkspaceId()) return;
 
   const existing = pendingWrites.get(key);
   if (existing) clearTimeout(existing);
@@ -130,8 +130,13 @@ export async function hydrateFromCloud(): Promise<void> {
     return;
   }
 
-  setStatus("loading");
   const workspaceId = getWorkspaceId();
+  if (!workspaceId) {
+    setStatus("offline");
+    return;
+  }
+
+  setStatus("loading");
 
   try {
     const remoteRows = await fetchRemoteRows(workspaceId);
@@ -169,8 +174,10 @@ export function subscribeRealtimeSync() {
   if (typeof window === "undefined" || !isSupabaseConfigured()) return () => {};
   if (realtimeChannel) return () => {};
 
-  const supabase = createClient();
   const workspaceId = getWorkspaceId();
+  if (!workspaceId) return () => {};
+
+  const supabase = createClient();
 
   realtimeChannel = supabase
     .channel(`eduflow-sync-${workspaceId}`)

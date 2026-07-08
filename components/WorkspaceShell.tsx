@@ -6,10 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Users, GraduationCap, BookOpen,
   Building, Library, Calendar, CheckCircle2, Briefcase,
-  UserCircle, FileText, School, Bell, Search, Bot, Database, Activity, Printer, Send, Clock, RefreshCw, TrendingUp, ClipboardList, Timer, Library as LibraryIcon, FileBarChart, Cloud, ChevronDown, ChevronRight, Palette, Target, Move, Upload
+  UserCircle, FileText, School, Bell, Search, Bot, Database, Activity, Printer, Send, Clock, RefreshCw, TrendingUp, ClipboardList, Timer, Library as LibraryIcon, FileBarChart, Cloud, ChevronDown, ChevronRight, Palette, Target, Move, Upload, LogOut
 } from "lucide-react";
 import { BackButton } from "./ui/BackButton";
 import { subscribeSyncStatus, type SyncStatus } from "../lib/data/cloud-sync";
+import { useAuth } from "./AuthProvider";
 
 // Helper: hex → rgba με alpha
 const hexToRgba = (hex: string, alpha: number = 1): string => {
@@ -116,6 +117,7 @@ export function WorkspaceShell({ title, description, children }: { title: string
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("loading");
+  const { user, workspace, signOut } = useAuth();
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     if (typeof window === "undefined") return { dashboard: true };
@@ -315,7 +317,7 @@ export function WorkspaceShell({ title, description, children }: { title: string
                  syncStatus === "error" ? "Sync offline" :
                  "Τοπική λειτουργία"}
               </p>
-              <p className="text-[9px] text-slate-600">Supabase backup</p>
+              <p className="text-[9px] text-slate-600 truncate">{workspace?.name || "Supabase backup"}</p>
             </div>
           </div>
           <div className="rounded-xl p-3 border" style={{ backgroundColor: brandBg, borderColor: brandBorder }}>
@@ -380,13 +382,14 @@ export function WorkspaceShell({ title, description, children }: { title: string
               {menuOpen && (
                 <div className="absolute top-full mt-2 right-0 w-52 bg-[#1e2330] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden z-30">
                   <div className="px-4 py-3 border-b border-slate-800">
-                    <p className="text-xs font-bold text-white">{brand.name}</p>
-                    <p className="text-[10px] text-slate-500">Διαχειριστής</p>
+                    <p className="text-xs font-bold text-white truncate">{workspace?.name || brand.name}</p>
+                    <p className="text-[10px] text-slate-500 truncate">{user?.email || "Διαχειριστής"}</p>
                   </div>
                   <button onMouseDown={() => go("/health")} className="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:bg-[#0b0e14] flex items-center gap-2"><Activity size={14} /> Έλεγχος Δεδομένων</button>
                   <button onMouseDown={() => go("/backup")} className="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:bg-[#0b0e14] flex items-center gap-2"><Database size={14} /> Backup / Εξαγωγή</button>
                   <button onMouseDown={() => go("/reports")} className="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:bg-[#0b0e14] flex items-center gap-2"><FileText size={14} /> Αναφορές</button>
                   <button onMouseDown={() => window.location.reload()} className="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:bg-[#0b0e14] flex items-center gap-2 border-t border-slate-800"><RefreshCw size={14} /> Ανανέωση δεδομένων</button>
+                  <button onMouseDown={() => signOut()} className="w-full text-left px-4 py-2.5 text-xs text-rose-400 hover:bg-rose-950/20 flex items-center gap-2 border-t border-slate-800"><LogOut size={14} /> Αποσύνδεση</button>
                 </div>
               )}
             </div>

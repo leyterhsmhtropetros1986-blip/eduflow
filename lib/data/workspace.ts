@@ -1,25 +1,42 @@
 import { WORKSPACE_ID_KEY } from "./sync-keys";
 
-function generateWorkspaceId(): string {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
+let activeWorkspaceId: string | null = null;
+
+export function setActiveWorkspaceId(id: string | null) {
+  activeWorkspaceId = id;
+  if (typeof window === "undefined") return;
+  if (id) {
+    localStorage.setItem(WORKSPACE_ID_KEY, id);
+    localStorage.setItem("eduflow_active_workspace_id", id);
+  } else {
+    localStorage.removeItem("eduflow_active_workspace_id");
   }
-  return `ws_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Workspace id — env override for single-tenant deploys, else persisted per browser */
+export function getActiveWorkspaceId(): string | null {
+  return activeWorkspaceId;
+}
+
+/** Workspace id for cloud sync — requires auth workspace or env override */
 export function getWorkspaceId(): string {
+  if (activeWorkspaceId) return activeWorkspaceId;
+
   if (typeof window === "undefined") {
-    return process.env.NEXT_PUBLIC_EDUFLOW_WORKSPACE_ID || "default";
+    return process.env.NEXT_PUBLIC_EDUFLOW_WORKSPACE_ID || "";
   }
 
   const fromEnv = process.env.NEXT_PUBLIC_EDUFLOW_WORKSPACE_ID;
   if (fromEnv) return fromEnv;
 
-  const stored = localStorage.getItem(WORKSPACE_ID_KEY);
-  if (stored) return stored;
+  const fromAuth = localStorage.getItem("eduflow_active_workspace_id");
+  if (fromAuth) {
+    activeWorkspaceId = fromAuth;
+    return fromAuth;
+  }
 
-  const created = generateWorkspaceId();
-  localStorage.setItem(WORKSPACE_ID_KEY, created);
-  return created;
+  return "";
+}
+
+export function hasWorkspace(): boolean {
+  return Boolean(getWorkspaceId());
 }
