@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, UserPlus } from "lucide-react";
 import { signUp } from "../../lib/auth/auth";
+import { translateAuthError } from "../../lib/auth/errors";
 import { createWorkspaceWithOwner } from "../../lib/auth/workspace-auth";
 import { setActiveWorkspaceId } from "../../lib/data/workspace";
 import { hydrateFromCloud } from "../../lib/data/cloud-sync";
@@ -55,7 +56,7 @@ export default function SignupPage() {
 
       router.replace("/");
     } catch (err: any) {
-      setError(err?.message || "Αποτυχία εγγραφής.");
+      setError(translateAuthError(err?.message || "Αποτυχία εγγραφής."));
     } finally {
       setLoading(false);
     }

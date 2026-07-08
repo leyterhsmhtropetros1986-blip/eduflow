@@ -4,7 +4,7 @@ test.describe("Auth pages", () => {
   test("login page renders", async ({ page }) => {
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "EduFlow" })).toBeVisible();
-    await expect(page.getByPlaceholder("admin@frontistirio.gr")).toBeVisible();
+    await expect(page.getByPlaceholder("το-email-σου@frontistirio.gr")).toBeVisible();
     await expect(page.getByRole("button", { name: "Σύνδεση" })).toBeVisible();
   });
 
