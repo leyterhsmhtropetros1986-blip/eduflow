@@ -1,23 +1,46 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { WorkspaceShell } from "../../components/WorkspaceShell";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Activity, ShieldCheck } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Activity, ShieldCheck, Cloud } from "lucide-react";
+import {
+  runProductionChecks,
+  type ProductionCheck,
+} from "../../lib/deploy/production-check";
+import { subscribeSyncStatus } from "../../lib/data/cloud-sync";
 
 export default function HealthCheckPage() {
   const [isMounted, setIsMounted] = useState(false);
   const [data, setData] = useState<any>({ students: [], teachers: [], classes: [], lessons: [] });
+  const [productionChecks, setProductionChecks] = useState<ProductionCheck[]>([]);
+  const [checkingCloud, setCheckingCloud] = useState(false);
 
-  const load = () => {
+  const loadProduction = useCallback(async () => {
+    setCheckingCloud(true);
+    try {
+      const checks = await runProductionChecks();
+      setProductionChecks(checks);
+    } finally {
+      setCheckingCloud(false);
+    }
+  }, []);
+
+  const load = useCallback(() => {
     setData({
       students: JSON.parse(localStorage.getItem("eduflow_students") || "[]"),
       teachers: JSON.parse(localStorage.getItem("eduflow_teachers") || "[]"),
       classes: JSON.parse(localStorage.getItem("eduflow_classes") || localStorage.getItem("eduflow_classes_data") || "[]"),
       lessons: JSON.parse(localStorage.getItem("eduflow_lessons") || localStorage.getItem("eduflow_courses") || "[]"),
     });
-  };
+    loadProduction();
+  }, [loadProduction]);
 
-  useEffect(() => { setIsMounted(true); load(); }, []);
+  useEffect(() => {
+    setIsMounted(true);
+    load();
+    const unsub = subscribeSyncStatus(() => loadProduction());
+    return unsub;
+  }, [load, loadProduction]);
 
   const { errors, warnings } = useMemo(() => {
     const errors: { title: string; items: string[] }[] = [];
@@ -118,8 +141,38 @@ export default function HealthCheckPage() {
           </div>
         </div>
         <button onClick={load} className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold">
-          <RefreshCw size={14} /> Έλεγχος ξανά
+          <RefreshCw size={14} className={checkingCloud ? "animate-spin" : ""} /> Έλεγχος ξανά
         </button>
+      </div>
+
+      {/* PRODUCTION / CLOUD */}
+      <div className="mb-6">
+        <h3 className="text-xs font-black uppercase text-slate-400 tracking-wider mb-3 flex items-center gap-2">
+          <Cloud size={16} className="text-indigo-400" /> Production / Cloud
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {productionChecks.map((c) => (
+            <div
+              key={c.id}
+              className={`bg-[#1e2330] border rounded-2xl p-4 flex items-start gap-3 ${
+                c.ok ? "border-emerald-900/40" : "border-rose-900/40"
+              }`}
+            >
+              {c.ok ? (
+                <CheckCircle2 size={18} className="text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <XCircle size={18} className="text-rose-400 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <p className="text-white text-xs font-bold">{c.label}</p>
+                <p className="text-[11px] text-slate-400 mt-1">{c.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="text-[10px] text-slate-500 mt-2">
+          Οδηγός deploy: <code className="text-indigo-300">DEPLOY.md</code> · Supabase: <code className="text-indigo-300">supabase/SETUP.md</code>
+        </p>
       </div>
 
       {/* ERRORS */}

@@ -9,7 +9,8 @@
     "lint": "next lint",
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run",
-    "test:e2e": "playwright test -c playwright/config.ts"
+    "test:e2e": "playwright test -c playwright/config.ts",
+    "verify:deploy": "node scripts/verify-production.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.108.1",
