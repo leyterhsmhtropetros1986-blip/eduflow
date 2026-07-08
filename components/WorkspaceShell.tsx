@@ -9,6 +9,7 @@ import {
   UserCircle, FileText, School, Bell, Search, Bot, Database, Activity, Printer, Send, Clock, RefreshCw, TrendingUp, ClipboardList, Timer, Library as LibraryIcon, FileBarChart, Cloud, ChevronDown, ChevronRight, Palette, Target, Move, Upload
 } from "lucide-react";
 import { BackButton } from "./ui/BackButton";
+import { subscribeSyncStatus, type SyncStatus } from "../lib/data/cloud-sync";
 
 // Helper: hex → rgba με alpha
 const hexToRgba = (hex: string, alpha: number = 1): string => {
@@ -114,6 +115,7 @@ export function WorkspaceShell({ title, description, children }: { title: string
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("loading");
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     if (typeof window === "undefined") return { dashboard: true };
@@ -143,8 +145,14 @@ export function WorkspaceShell({ title, description, children }: { title: string
     };
     load();
     window.addEventListener("storage", load);
-    return () => window.removeEventListener("storage", load);
+    window.addEventListener("eduflow-data-changed", load);
+    return () => {
+      window.removeEventListener("storage", load);
+      window.removeEventListener("eduflow-data-changed", load);
+    };
   }, []);
+
+  useEffect(() => subscribeSyncStatus(setSyncStatus), []);
 
   // CSS variables για ΟΛΟ το app (κάθε σελίδα μπορεί να χρησιμοποιεί var(--brand-primary))
   useEffect(() => {
@@ -291,7 +299,25 @@ export function WorkspaceShell({ title, description, children }: { title: string
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800">
+        <div className="p-3 border-t border-slate-800 space-y-2">
+          <div className="rounded-xl px-3 py-2 border border-slate-800 bg-[#0b0e14] flex items-center gap-2">
+            <Cloud size={14} className={
+              syncStatus === "synced" ? "text-emerald-400" :
+              syncStatus === "syncing" ? "text-indigo-400 animate-pulse" :
+              syncStatus === "error" ? "text-amber-400" :
+              "text-slate-500"
+            } />
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-slate-300 truncate">
+                {syncStatus === "synced" ? "Cloud sync ενεργό" :
+                 syncStatus === "syncing" ? "Αποθήκευση..." :
+                 syncStatus === "loading" ? "Σύνδεση..." :
+                 syncStatus === "error" ? "Sync offline" :
+                 "Τοπική λειτουργία"}
+              </p>
+              <p className="text-[9px] text-slate-600">Supabase backup</p>
+            </div>
+          </div>
           <div className="rounded-xl p-3 border" style={{ backgroundColor: brandBg, borderColor: brandBorder }}>
             <div className="flex items-center gap-2 font-bold mb-1 text-xs" style={{ color: brandPrimary }}><Bot size={14} /> AI Scheduler</div>
             <Link href="/schedule" className="block w-full text-center text-white py-1.5 rounded-lg font-semibold text-[11px] transition-colors"
