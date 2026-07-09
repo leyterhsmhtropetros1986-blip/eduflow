@@ -1,2 +1,23 @@
+# dependencies
 node_modules
+
+# next.js
 .next
+out
+
+# env (never commit secrets)
+.env
+.env.local
+.env.*.local
+
+# debug / test artifacts
+npm-debug.log*
+test-results
+playwright-report
+blob-report
+coverage
+
+# misc
+.DS_Store
+*.pem
+.vercel
